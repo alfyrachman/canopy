@@ -271,12 +271,8 @@ func (s *Server) TransactionDAOTransfer(w http.ResponseWriter, r *http.Request, 
 func (s *Server) TransactionSubsidy(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	// Call the transaction handler with a callback that creates the transaction
 	s.txHandler(w, r, func(p crypto.PrivateKeyI, ptr *txRequest) (lib.TransactionI, error) {
-		// Create a default chainid of 0
-		chainId := uint64(0)
-		// Convert comma separated string of committees to uint64
-		if c, err := stringToCommittees(ptr.Committees); err == nil {
-			chainId = c[0]
-		}
+		// resolve the chain id from the comma separated string of committees
+		chainId := firstCommitteeOrZero(ptr.Committees)
 		// Retrieve the fee required for this type of transaction
 		if err := s.getFeeFromState(ptr, fsm.MessageSubsidyName); err != nil {
 			return nil, err
@@ -290,12 +286,8 @@ func (s *Server) TransactionSubsidy(w http.ResponseWriter, r *http.Request, _ ht
 func (s *Server) TransactionCreateOrder(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	// Call the transaction handler with a callback that creates the transaction
 	s.txHandler(w, r, func(p crypto.PrivateKeyI, ptr *txRequest) (lib.TransactionI, error) {
-		// Create a default chainid of 0
-		chainId := uint64(0)
-		// Convert comma separated string of committees to uint64
-		if c, err := stringToCommittees(ptr.Committees); err == nil {
-			chainId = c[0]
-		}
+		// resolve the chain id from the comma separated string of committees
+		chainId := firstCommitteeOrZero(ptr.Committees)
 		// Retrieve the fee required for this type of transaction
 		if err := s.getFeeFromState(ptr, fsm.MessageCreateOrderName); err != nil {
 			return nil, err
@@ -309,12 +301,8 @@ func (s *Server) TransactionCreateOrder(w http.ResponseWriter, r *http.Request, 
 func (s *Server) TransactionEditOrder(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	// Call the transaction handler with a callback that creates the transaction
 	s.txHandler(w, r, func(p crypto.PrivateKeyI, ptr *txRequest) (lib.TransactionI, error) {
-		// Create a default chainid of 0
-		chainId := uint64(0)
-		// Convert comma separated string of committees to uint64
-		if c, err := stringToCommittees(ptr.Committees); err == nil {
-			chainId = c[0]
-		}
+		// resolve the chain id from the comma separated string of committees
+		chainId := firstCommitteeOrZero(ptr.Committees)
 		if err := s.getFeeFromState(ptr, fsm.MessageEditOrderName); err != nil {
 			return nil, err
 		}
@@ -327,12 +315,8 @@ func (s *Server) TransactionEditOrder(w http.ResponseWriter, r *http.Request, _ 
 func (s *Server) TransactionDeleteOrder(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	// Call the transaction handler with a callback that creates the transaction
 	s.txHandler(w, r, func(p crypto.PrivateKeyI, ptr *txRequest) (lib.TransactionI, error) {
-		// Create a default chainid of 0
-		chainId := uint64(0)
-		// Convert comma separated string of committees to uint64
-		if c, err := stringToCommittees(ptr.Committees); err == nil {
-			chainId = c[0]
-		}
+		// resolve the chain id from the comma separated string of committees
+		chainId := firstCommitteeOrZero(ptr.Committees)
 		// Retrieve the fee required for this type of transaction
 		if err := s.getFeeFromState(ptr, fsm.MessageDeleteOrderName); err != nil {
 			return nil, err
@@ -346,12 +330,8 @@ func (s *Server) TransactionDeleteOrder(w http.ResponseWriter, r *http.Request, 
 func (s *Server) TransactionDexLimitOrder(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	// Call the transaction handler with a callback that creates the transaction
 	s.txHandler(w, r, func(p crypto.PrivateKeyI, ptr *txRequest) (lib.TransactionI, error) {
-		// Create a default chainid of 0
-		chainId := uint64(0)
-		// Convert comma separated string of committees to uint64
-		if c, err := stringToCommittees(ptr.Committees); err == nil {
-			chainId = c[0]
-		}
+		// resolve the chain id from the comma separated string of committees
+		chainId := firstCommitteeOrZero(ptr.Committees)
 		// Retrieve the fee required for this type of transaction
 		if err := s.getFeeFromState(ptr, fsm.MessageDexLimitOrderName); err != nil {
 			return nil, err
@@ -365,12 +345,8 @@ func (s *Server) TransactionDexLimitOrder(w http.ResponseWriter, r *http.Request
 func (s *Server) TransactionDexLiquidityDeposit(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	// Call the transaction handler with a callback that creates the transaction
 	s.txHandler(w, r, func(p crypto.PrivateKeyI, ptr *txRequest) (lib.TransactionI, error) {
-		// Create a default chainid of 0
-		chainId := uint64(0)
-		// Convert comma separated string of committees to uint64
-		if c, err := stringToCommittees(ptr.Committees); err == nil {
-			chainId = c[0]
-		}
+		// resolve the chain id from the comma separated string of committees
+		chainId := firstCommitteeOrZero(ptr.Committees)
 		// Retrieve the fee required for this type of transaction
 		if err := s.getFeeFromState(ptr, fsm.MessageDexLiquidityDepositName); err != nil {
 			return nil, err
@@ -384,12 +360,8 @@ func (s *Server) TransactionDexLiquidityDeposit(w http.ResponseWriter, r *http.R
 func (s *Server) TransactionDexLiquidityWithdraw(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	// Call the transaction handler with a callback that creates the transaction
 	s.txHandler(w, r, func(p crypto.PrivateKeyI, ptr *txRequest) (lib.TransactionI, error) {
-		// Create a default chainid of 0
-		chainId := uint64(0)
-		// Convert comma separated string of committees to uint64
-		if c, err := stringToCommittees(ptr.Committees); err == nil {
-			chainId = c[0]
-		}
+		// resolve the chain id from the comma separated string of committees
+		chainId := firstCommitteeOrZero(ptr.Committees)
 		// Retrieve the fee required for this type of transaction
 		if err := s.getFeeFromState(ptr, fsm.MessageDexLiquidityWithdrawName); err != nil {
 			return nil, err
@@ -774,6 +746,15 @@ func (s *Server) keystoreHandler(w http.ResponseWriter, r *http.Request, callbac
 		return
 	}
 	write(w, p, http.StatusOK)
+}
+
+// firstCommitteeOrZero converts a comma separated string of committees to uint64 and returns the first, defaulting to 0
+func firstCommitteeOrZero(committees string) uint64 {
+	c, err := stringToCommittees(committees)
+	if err != nil || len(c) == 0 {
+		return 0
+	}
+	return c[0]
 }
 
 // stringToCommittees converts a comma separated string of committees to uint64

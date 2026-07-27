@@ -60,34 +60,42 @@ func NewPlugin(conn net.Conn, log LoggerI, timeout time.Duration) (p *Plugin) {
 	return
 }
 
+// pluginCall() sends a request to the plugin, waits for the response and unwraps it into the expected type
+// W is the expected PluginToFSM payload wrapper and R is the response type it carries
+func pluginCall[W any, R any](p *Plugin, fsm PluginCompatibleFSM, name string, request any, payload isFSMToPlugin_Payload, unwrap func(W) R) (r R, err ErrorI) {
+	// debug log call start
+	p.log.Debugf("%s() called with request: %+v", name, request)
+	// send to the plugin and wait for a response (this will set FSM context for the request ID)
+	response, err := p.sendToPluginSync(fsm, payload)
+	if err != nil {
+		p.log.Debugf("%s() error from sendToPluginSync: %v", name, err)
+		return
+	}
+	// debug log raw response
+	p.log.Debugf("%s() received response: %+v", name, response)
+	// get the response
+	wrapper, ok := response.(W)
+	if !ok {
+		p.log.Debugf("%s() type assertion failed, got type: %T", name, response)
+		return r, ErrUnexpectedPluginToFSM(reflect.TypeOf(response))
+	}
+	// debug log successful response
+	r = unwrap(wrapper)
+	p.log.Debugf("%s() returning response: %+v", name, r)
+	// return the unwrapped response
+	return
+}
+
 // Genesis() is the fsm calling the genesis function of the plugin
 func (p *Plugin) Genesis(fsm PluginCompatibleFSM, request *PluginGenesisRequest) (*PluginGenesisResponse, ErrorI) {
 	// defensive nil check
 	if p == nil || p.config == nil {
 		return new(PluginGenesisResponse), nil
 	}
-	// debug log genesis call start
-	p.log.Debugf("Genesis() called with request: %+v", request)
 	// debug log config info
 	p.log.Debugf("Genesis() using plugin config: %+v", p.config)
-	// send to the plugin and wait for a response (this will set FSM context for the request ID)
-	response, err := p.sendToPluginSync(fsm, &FSMToPlugin_Genesis{Genesis: request})
-	if err != nil {
-		p.log.Debugf("Genesis() error from sendToPluginSync: %v", err)
-		return nil, err
-	}
-	// debug log raw response
-	p.log.Debugf("Genesis() received response: %+v", response)
-	// get the response
-	wrapper, ok := response.(*PluginToFSM_Genesis)
-	if !ok {
-		p.log.Debugf("Genesis() type assertion failed, got type: %T", response)
-		return nil, ErrUnexpectedPluginToFSM(reflect.TypeOf(response))
-	}
-	// debug log successful response
-	p.log.Debugf("Genesis() returning response: %+v", wrapper.Genesis)
-	// return the unwrapped response
-	return wrapper.Genesis, nil
+	return pluginCall(p, fsm, "Genesis", request, &FSMToPlugin_Genesis{Genesis: request},
+		func(w *PluginToFSM_Genesis) *PluginGenesisResponse { return w.Genesis })
 }
 
 // BeginBlock() is the fsm calling the begin_block function of the plugin
@@ -95,27 +103,9 @@ func (p *Plugin) BeginBlock(fsm PluginCompatibleFSM, request *PluginBeginRequest
 	// defensive nil check
 	if p == nil || p.config == nil {
 		return new(PluginBeginResponse), nil
-	} // debug log begin block call start
-	p.log.Debugf("BeginBlock() called with request: %+v", request)
-
-	// send to the plugin and wait for a response
-	response, err := p.sendToPluginSync(fsm, &FSMToPlugin_Begin{Begin: request})
-	if err != nil {
-		p.log.Debugf("BeginBlock() error from sendToPluginSync: %v", err)
-		return nil, err
 	}
-	// debug log raw response
-	p.log.Debugf("BeginBlock() received response: %+v", response)
-	// get the response
-	wrapper, ok := response.(*PluginToFSM_Begin)
-	if !ok {
-		p.log.Debugf("BeginBlock() type assertion failed, got type: %T", response)
-		return nil, ErrUnexpectedPluginToFSM(reflect.TypeOf(response))
-	}
-	// debug log successful response
-	p.log.Debugf("BeginBlock() returning response: %+v", wrapper.Begin)
-	// return the unwrapped response
-	return wrapper.Begin, nil
+	return pluginCall(p, fsm, "BeginBlock", request, &FSMToPlugin_Begin{Begin: request},
+		func(w *PluginToFSM_Begin) *PluginBeginResponse { return w.Begin })
 }
 
 // CheckTx() is the fsm calling the check_tx function of the plugin
@@ -124,26 +114,8 @@ func (p *Plugin) CheckTx(fsm PluginCompatibleFSM, request *PluginCheckRequest) (
 	if p == nil || p.config == nil {
 		return new(PluginCheckResponse), nil
 	}
-	// debug log check tx call start
-	p.log.Debugf("CheckTx() called with request: %+v", request)
-	// send to the plugin and wait for a response
-	response, err := p.sendToPluginSync(fsm, &FSMToPlugin_Check{Check: request})
-	if err != nil {
-		p.log.Debugf("CheckTx() error from sendToPluginSync: %v", err)
-		return nil, err
-	}
-	// debug log raw response
-	p.log.Debugf("CheckTx() received response: %+v", response)
-	// get the response
-	wrapper, ok := response.(*PluginToFSM_Check)
-	if !ok {
-		p.log.Debugf("CheckTx() type assertion failed, got type: %T", response)
-		return nil, ErrUnexpectedPluginToFSM(reflect.TypeOf(response))
-	}
-	// debug log successful response
-	p.log.Debugf("CheckTx() returning response: %+v", wrapper.Check)
-	// return the unwrapped response
-	return wrapper.Check, nil
+	return pluginCall(p, fsm, "CheckTx", request, &FSMToPlugin_Check{Check: request},
+		func(w *PluginToFSM_Check) *PluginCheckResponse { return w.Check })
 }
 
 // DeliverTx() is the fsm calling the deliver_tx function of the plugin
@@ -152,26 +124,8 @@ func (p *Plugin) DeliverTx(fsm PluginCompatibleFSM, request *PluginDeliverReques
 	if p == nil || p.config == nil {
 		return new(PluginDeliverResponse), nil
 	}
-	// debug log deliver tx call start
-	p.log.Debugf("DeliverTx() called with request: %+v", request)
-	// send to the plugin and wait for a response
-	response, err := p.sendToPluginSync(fsm, &FSMToPlugin_Deliver{Deliver: request})
-	if err != nil {
-		p.log.Debugf("DeliverTx() error from sendToPluginSync: %v", err)
-		return nil, err
-	}
-	// debug log raw response
-	p.log.Debugf("DeliverTx() received response: %+v", response)
-	// get the response
-	wrapper, ok := response.(*PluginToFSM_Deliver)
-	if !ok {
-		p.log.Debugf("DeliverTx() type assertion failed, got type: %T", response)
-		return nil, ErrUnexpectedPluginToFSM(reflect.TypeOf(response))
-	}
-	// debug log successful response
-	p.log.Debugf("DeliverTx() returning response: %+v", wrapper.Deliver)
-	// return the unwrapped response
-	return wrapper.Deliver, nil
+	return pluginCall(p, fsm, "DeliverTx", request, &FSMToPlugin_Deliver{Deliver: request},
+		func(w *PluginToFSM_Deliver) *PluginDeliverResponse { return w.Deliver })
 }
 
 // EndBlock() is the fsm calling the end_block function of the plugin
@@ -180,26 +134,8 @@ func (p *Plugin) EndBlock(fsm PluginCompatibleFSM, request *PluginEndRequest) (*
 	if p == nil || p.config == nil {
 		return new(PluginEndResponse), nil
 	}
-	// debug log end block call start
-	p.log.Debugf("EndBlock() called with request: %+v", request)
-	// send to the plugin and wait for a response
-	response, err := p.sendToPluginSync(fsm, &FSMToPlugin_End{End: request})
-	if err != nil {
-		p.log.Debugf("EndBlock() error from sendToPluginSync: %v", err)
-		return nil, err
-	}
-	// debug log raw response
-	p.log.Debugf("EndBlock() received response: %+v", response)
-	// get the response
-	wrapper, ok := response.(*PluginToFSM_End)
-	if !ok {
-		p.log.Debugf("EndBlock() type assertion failed, got type: %T", response)
-		return nil, ErrUnexpectedPluginToFSM(reflect.TypeOf(response))
-	}
-	// debug log successful response
-	p.log.Debugf("EndBlock() returning response: %+v", wrapper.End)
-	// return the unwrapped response
-	return wrapper.End, nil
+	return pluginCall(p, fsm, "EndBlock", request, &FSMToPlugin_End{End: request},
+		func(w *PluginToFSM_End) *PluginEndResponse { return w.End })
 }
 
 // SupportsTransaction() indicates if the transaction type is supported 'or not'
@@ -309,16 +245,35 @@ func (p *Plugin) handleConfigMessage(msg *PluginToFSM) ErrorI {
 	return err
 }
 
+// fsmForRequest() resolves the FSM context associated with an inbound plugin request id
+func (p *Plugin) fsmForRequest(msg *PluginToFSM, name string) PluginCompatibleFSM {
+	p.l.Lock()
+	defer p.l.Unlock()
+	fsm := p.requestFSMs[msg.Id]
+	// debug log FSM lookup
+	p.log.Debugf("%s() FSM lookup for ID %d: found=%t, total_fsms=%d", name, msg.Id, fsm != nil, len(p.requestFSMs))
+	return fsm
+}
+
+// sendPluginResponse() replies to an inbound plugin request and logs the outcome
+func (p *Plugin) sendPluginResponse(msg *PluginToFSM, name string, payload isFSMToPlugin_Payload) ErrorI {
+	// debug log sending response
+	p.log.Debugf("%s() sending response back for message ID %d", name, msg.Id)
+	sendErr := p.sendProtoMsg(&FSMToPlugin{Id: msg.Id, Payload: payload})
+	if sendErr != nil {
+		p.log.Debugf("%s() error sending response: %v", name, sendErr)
+	} else {
+		p.log.Debugf("%s() response sent successfully", name)
+	}
+	return sendErr
+}
+
 // HandleStateReadRequest() handles an inbound state read request from a specific FSM context
 func (p *Plugin) handleStateReadRequest(msg *PluginToFSM) ErrorI {
 	// debug log state read request start
 	p.log.Debugf("handleStateReadRequest() processing message ID %d", msg.Id)
 	// get the FSM context for this request ID
-	p.l.Lock()
-	fsm := p.requestFSMs[msg.Id]
-	// debug log FSM lookup
-	p.log.Debugf("handleStateReadRequest() FSM lookup for ID %d: found=%t, total_fsms=%d", msg.Id, fsm != nil, len(p.requestFSMs))
-	p.l.Unlock()
+	fsm := p.fsmForRequest(msg, "handleStateReadRequest")
 	// debug log request details
 	request := msg.GetStateRead()
 	p.log.Debugf("handleStateReadRequest() state read request: %+v", request)
@@ -337,19 +292,7 @@ func (p *Plugin) handleStateReadRequest(msg *PluginToFSM) ErrorI {
 		p.log.Debugf("handleStateReadRequest() FSM StateRead success: %+v", response)
 	}
 	// send response back to FSM
-	p.log.Debugf("handleStateReadRequest() sending response back for message ID %d", msg.Id)
-	sendErr := p.sendProtoMsg(&FSMToPlugin{
-		Id: msg.Id,
-		Payload: &FSMToPlugin_StateRead{
-			StateRead: &response,
-		},
-	})
-	if sendErr != nil {
-		p.log.Debugf("handleStateReadRequest() error sending response: %v", sendErr)
-	} else {
-		p.log.Debug("handleStateReadRequest() response sent successfully")
-	}
-	return sendErr
+	return p.sendPluginResponse(msg, "handleStateReadRequest", &FSMToPlugin_StateRead{StateRead: &response})
 }
 
 // HandleStateWriteRequest() handles an inbound state write request from a specific FSM context
@@ -357,11 +300,7 @@ func (p *Plugin) handleStateWriteRequest(msg *PluginToFSM) ErrorI {
 	// debug log state write request start
 	p.log.Debugf("handleStateWriteRequest() processing message ID %d", msg.Id)
 	// get the FSM context for this request ID
-	p.l.Lock()
-	fsm := p.requestFSMs[msg.Id]
-	// debug log FSM lookup
-	p.log.Debugf("handleStateWriteRequest() FSM lookup for ID %d: found=%t, total_fsms=%d", msg.Id, fsm != nil, len(p.requestFSMs))
-	p.l.Unlock()
+	fsm := p.fsmForRequest(msg, "handleStateWriteRequest")
 	// debug log request details
 	request := msg.GetStateWrite()
 	p.log.Debugf("handleStateWriteRequest() state write request: %+v", request)
@@ -380,19 +319,7 @@ func (p *Plugin) handleStateWriteRequest(msg *PluginToFSM) ErrorI {
 		p.log.Debugf("handleStateWriteRequest() FSM StateWrite success: %+v", response)
 	}
 	// send response back to FSM
-	p.log.Debugf("handleStateWriteRequest() sending response back for message ID %d", msg.Id)
-	sendErr := p.sendProtoMsg(&FSMToPlugin{
-		Id: msg.Id,
-		Payload: &FSMToPlugin_StateWrite{
-			StateWrite: &response,
-		},
-	})
-	if sendErr != nil {
-		p.log.Debugf("handleStateWriteRequest() error sending response: %v", sendErr)
-	} else {
-		p.log.Debug("handleStateWriteRequest() response sent successfully")
-	}
-	return sendErr
+	return p.sendPluginResponse(msg, "handleStateWriteRequest", &FSMToPlugin_StateWrite{StateWrite: &response})
 }
 
 // HandlePluginResponse() routes the inbound response appropriately
