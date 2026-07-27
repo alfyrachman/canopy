@@ -1024,7 +1024,7 @@ func IntSqrt(n uint64) uint64 {
 func ContainsByteSlice(list [][]byte, target []byte) (found bool) {
 	for _, item := range list {
 		if bytes.Equal(item, target) {
-			return
+			return true
 		}
 	}
 	return

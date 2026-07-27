@@ -1,6 +1,11 @@
 package lib
 
 import (
+	"encoding/json"
+	"fmt"
+	"math/big"
+	"path/filepath"
+
 	"github.com/canopy-network/canopy/lib/crypto"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protowire"
@@ -549,4 +554,308 @@ func TestAddUint64(t *testing.T) {
 	sum, overflow = AddUint64(^uint64(0), 1)
 	require.Equal(t, uint64(0), sum)
 	require.True(t, overflow)
+}
+
+func TestSkipToIndex(t *testing.T) {
+	tests := []struct {
+		name            string
+		detail          string
+		params          PageParams
+		expectedIndex   int
+		expectedPerPage int
+	}{
+		{
+			name:            "zero value params",
+			detail:          "an unset page number and per page use the defaults",
+			params:          PageParams{},
+			expectedIndex:   0,
+			expectedPerPage: 10,
+		},
+		{
+			name:            "second page",
+			detail:          "the start index skips the previous page",
+			params:          PageParams{PageNumber: 2, PerPage: 5},
+			expectedIndex:   5,
+			expectedPerPage: 5,
+		},
+		{
+			name:            "per page above the max",
+			detail:          "the per page is capped at the max",
+			params:          PageParams{PageNumber: 2, PerPage: 10000},
+			expectedIndex:   5000,
+			expectedPerPage: 5000,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			params := test.params
+			require.Equal(t, test.expectedIndex, params.skipToIndex())
+			require.Equal(t, test.expectedPerPage, params.PerPage)
+		})
+	}
+}
+
+func TestPageLoadArray(t *testing.T) {
+	// create a slice of 12 tx results to page over
+	slice := make([]*TxResult, 0, 12)
+	for i := 0; i < 12; i++ {
+		slice = append(slice, &TxResult{MessageType: fmt.Sprintf("%d", i)})
+	}
+	// load the second page of 5
+	results := new(TxResults)
+	page := NewPage(PageParams{PageNumber: 2, PerPage: 5}, TxResultsPageName)
+	require.Nil(t, page.LoadArray(slice, results, func(item any) ErrorI {
+		*results = append(*results, item.(*TxResult))
+		return nil
+	}))
+	// the page holds the 5 items after the first page and knows about the rest
+	require.Equal(t, 5, page.Count)
+	require.Equal(t, 12, page.TotalCount)
+	require.Equal(t, 3, page.TotalPages)
+	require.Len(t, *results, 5)
+	require.Equal(t, "5", (*results)[0].MessageType)
+	require.Equal(t, "9", (*results)[4].MessageType)
+	// a non-slice input is an invalid argument
+	require.NotNil(t, new(Page).LoadArray("not-a-slice", results, func(any) ErrorI { return nil }))
+	// a callback error is propagated
+	require.NotNil(t, NewPage(PageParams{}, TxResultsPageName).LoadArray(slice, results, func(any) ErrorI {
+		return ErrInvalidArgument()
+	}))
+}
+
+func TestPageJSON(t *testing.T) {
+	// create a page holding a registered pageable type
+	results := &TxResults{{MessageType: "send"}}
+	expected := NewPage(PageParams{PageNumber: 1, PerPage: 10}, TxResultsPageName)
+	require.Nil(t, expected.LoadArray([]*TxResult{{MessageType: "send"}}, results, func(item any) ErrorI { return nil }))
+	// marshal the page to json
+	jsonBytes, err := MarshalJSON(expected)
+	require.Nil(t, err)
+	// unmarshal the json back into a page
+	got := new(Page)
+	require.Nil(t, UnmarshalJSON(jsonBytes, got))
+	require.Equal(t, expected.Type, got.Type)
+	require.Equal(t, expected.TotalCount, got.TotalCount)
+	require.EqualExportedValues(t, results, got.Results)
+	// an unregistered page type is rejected
+	require.Error(t, new(Page).UnmarshalJSON([]byte(`{"type":"unknown","results":[]}`)))
+	// malformed json is rejected
+	require.Error(t, new(Page).UnmarshalJSON([]byte(`not-json`)))
+}
+
+func TestMustMarshalJSON(t *testing.T) {
+	// a marshalable object returns the json bytes
+	require.JSONEq(t, `{"a":1}`, string(MustMarshalJSON(map[string]int{"a": 1})))
+	// an un-marshalable object returns nil instead of panicking
+	require.Nil(t, MustMarshalJSON(make(chan int)))
+}
+
+func TestMarshalJSONIndentString(t *testing.T) {
+	got, err := MarshalJSONIndentString(map[string]int{"a": 1})
+	require.Nil(t, err)
+	require.Equal(t, "{\n  \"a\": 1\n}", got)
+}
+
+func TestJSONFile(t *testing.T) {
+	dir := t.TempDir()
+	expected := map[string]string{"key": "value"}
+	// save the object to a file
+	require.Nil(t, SaveJSONToFile(expected, dir, "test.json"))
+	// read the object back from the file
+	got := make(map[string]string)
+	require.Nil(t, NewJSONFromFile(&got, dir, "test.json"))
+	require.Equal(t, expected, got)
+	// a missing file is a read error
+	err := NewJSONFromFile(&got, dir, "does-not-exist.json")
+	require.NotNil(t, err)
+	require.Equal(t, ErrReadFile(err).Code(), err.Code())
+	// a non-existent directory is a write error
+	err = SaveJSONToFile(expected, filepath.Join(dir, "does-not-exist"), "test.json")
+	require.NotNil(t, err)
+	require.Equal(t, ErrWriteFile(err).Code(), err.Code())
+}
+
+func TestPublicKeyFromBytes(t *testing.T) {
+	// a valid public key is converted
+	expected := newTestPublicKeyBytes(t)
+	got, err := PublicKeyFromBytes(expected)
+	require.Nil(t, err)
+	require.Equal(t, expected, got.Bytes())
+	// an invalid public key is rejected
+	_, err = PublicKeyFromBytes([]byte("not-a-public-key"))
+	require.NotNil(t, err)
+	require.Equal(t, ErrPubKeyFromBytes(err).Code(), err.Code())
+}
+
+func TestBigLess(t *testing.T) {
+	require.True(t, BigLess(big.NewInt(1), big.NewInt(2)))
+	require.False(t, BigLess(big.NewInt(2), big.NewInt(2)))
+	require.False(t, BigLess(big.NewInt(3), big.NewInt(2)))
+}
+
+func TestUint64ToBigFloat(t *testing.T) {
+	got := Uint64ToBigFloat(100)
+	value, _ := got.Uint64()
+	require.Equal(t, uint64(100), value)
+}
+
+func TestHexBytes(t *testing.T) {
+	expected := HexBytes("canopy")
+	// a hex string converts to hex bytes
+	got, err := NewHexBytesFromString(expected.String())
+	require.Nil(t, err)
+	require.Equal(t, expected, got)
+	// a non hex string is rejected
+	_, err = NewHexBytesFromString("not-hex")
+	require.NotNil(t, err)
+	require.Equal(t, ErrJSONUnmarshal(err).Code(), err.Code())
+	// hex bytes round trip through json as a hex string
+	jsonBytes, e := json.Marshal(expected)
+	require.NoError(t, e)
+	require.JSONEq(t, fmt.Sprintf("%q", expected.String()), string(jsonBytes))
+	gotJSON := new(HexBytes)
+	require.NoError(t, json.Unmarshal(jsonBytes, gotJSON))
+	require.Equal(t, expected, *gotJSON)
+	// non string json is rejected
+	require.Error(t, json.Unmarshal([]byte(`1`), gotJSON))
+	// a non hex json string is rejected
+	require.Error(t, json.Unmarshal([]byte(`"not-hex"`), gotJSON))
+}
+
+func TestBytesToTruncatedStringShortInput(t *testing.T) {
+	// a slice at or below 10 bytes is fully hex encoded
+	require.Equal(t, "63616e6f7079", BytesToTruncatedString([]byte("canopy")))
+}
+
+func TestCatchPanic(t *testing.T) {
+	// a panic in the deferred function's caller is recovered
+	require.NotPanics(t, func() {
+		defer CatchPanic(NewNullLogger())
+		panic("recover me")
+	})
+}
+
+func TestRetry(t *testing.T) {
+	// the retry allows maxLoops+1 attempts
+	retry := NewRetry(1, 2)
+	for i := 0; i < 3; i++ {
+		require.True(t, retry.WaitAndDoRetry())
+	}
+	require.False(t, retry.WaitAndDoRetry())
+	// the wait time doubles after the first attempt
+	require.Equal(t, uint64(4), retry.waitTimeMS)
+}
+
+func TestTruncateSlice(t *testing.T) {
+	// a nil slice stays nil
+	require.Nil(t, TruncateSlice[int](nil, 5))
+	// a slice below the max is untouched
+	require.Equal(t, []int{1, 2}, TruncateSlice([]int{1, 2}, 5))
+	// a slice above the max is truncated
+	require.Equal(t, []int{1, 2}, TruncateSlice([]int{1, 2, 3, 4}, 2))
+}
+
+func TestDeDuplicator(t *testing.T) {
+	deDuplicator := NewDeDuplicator[string]()
+	// the first occurrence isn't a duplicate
+	require.False(t, deDuplicator.Found("a"))
+	// the second occurrence is
+	require.True(t, deDuplicator.Found("a"))
+	require.Len(t, deDuplicator.Map(), 1)
+	// a deleted key isn't a duplicate anymore
+	deDuplicator.Delete("a")
+	require.False(t, deDuplicator.Found("a"))
+}
+
+func TestAppend(t *testing.T) {
+	a, b := []byte("foo"), []byte("bar")
+	got := Append(a, b)
+	require.Equal(t, []byte("foobar"), got)
+	// the inputs aren't aliased by the output
+	got[0] = 'x'
+	require.Equal(t, []byte("foo"), a)
+}
+
+func TestAppendWithBuffer(t *testing.T) {
+	a, b := []byte("foo"), []byte("bar")
+	// a buffer that's too small is grown
+	buffer := make([]byte, 0)
+	require.Equal(t, []byte("foobar"), AppendWithBuffer(&buffer, a, b))
+	// a buffer with enough capacity is re-used
+	buffer = make([]byte, 0, 32)
+	got := AppendWithBuffer(&buffer, a, b)
+	require.Equal(t, []byte("foobar"), got)
+	require.Equal(t, 32, cap(buffer))
+	// a shorter append re-slices the buffer
+	require.Equal(t, []byte("foo"), AppendWithBuffer(&buffer, a, nil))
+}
+
+func TestEqualByteSlices(t *testing.T) {
+	a := [][]byte{[]byte("a"), []byte("b")}
+	require.True(t, EqualByteSlices(a, [][]byte{[]byte("a"), []byte("b")}))
+	// a different length isn't equal
+	require.False(t, EqualByteSlices(a, [][]byte{[]byte("a")}))
+	// a different item isn't equal
+	require.False(t, EqualByteSlices(a, [][]byte{[]byte("a"), []byte("c")}))
+}
+
+func TestContainsByteSlice(t *testing.T) {
+	list := [][]byte{[]byte("a"), []byte("b")}
+	require.True(t, ContainsByteSlice(list, []byte("b")))
+	require.False(t, ContainsByteSlice(list, []byte("c")))
+	require.False(t, ContainsByteSlice(nil, []byte("a")))
+}
+
+func TestSqrtProductUint64(t *testing.T) {
+	require.Equal(t, uint64(6), SqrtProductUint64(4, 9))
+	// the result is truncated
+	require.Equal(t, uint64(3), SqrtProductUint64(3, 4))
+	// the intermediate product may exceed a uint64
+	require.Equal(t, ^uint64(0)-1, SqrtProductUint64(^uint64(0)-1, ^uint64(0)-1))
+	require.Zero(t, SqrtProductUint64(0, 10))
+}
+
+func TestSafeMulDiv(t *testing.T) {
+	require.Equal(t, uint64(50), SafeMulDiv(100, 50, 100))
+	// a zero divisor returns zero instead of panicking
+	require.Zero(t, SafeMulDiv(100, 50, 0))
+	// the intermediate product may exceed a uint64
+	require.Equal(t, ^uint64(0), SafeMulDiv(^uint64(0), 10, 10))
+}
+
+func TestIntSqrt(t *testing.T) {
+	require.Zero(t, IntSqrt(0))
+	require.Equal(t, uint64(1), IntSqrt(1))
+	require.Equal(t, uint64(3), IntSqrt(9))
+	// the result is truncated
+	require.Equal(t, uint64(3), IntSqrt(15))
+}
+
+func TestMemHash(t *testing.T) {
+	// the same input hashes to the same value within a process
+	require.Equal(t, MemHash([]byte("canopy")), MemHash([]byte("canopy")))
+	// a different input hashes to a different value
+	require.NotEqual(t, MemHash([]byte("canopy")), MemHash([]byte("canopy2")))
+}
+
+func TestRandSlice(t *testing.T) {
+	got := RandSlice(32)
+	require.Len(t, got, 32)
+	// two calls don't produce the same bytes
+	require.NotEqual(t, got, RandSlice(32))
+	require.Empty(t, RandSlice(0))
+}
+
+func TestPrintStackTrace(t *testing.T) {
+	got := PrintStackTrace(false)
+	require.NotEmpty(t, got)
+	require.Contains(t, got[0], "TestPrintStackTrace")
+}
+
+func TestTimeTrack(t *testing.T) {
+	logger := NewNullLogger()
+	// a call below the max duration isn't logged
+	TimeTrack(logger, time.Now(), time.Hour)
+	// a call above the max duration is logged
+	TimeTrack(logger, time.Now().Add(-time.Hour), time.Millisecond)
 }
