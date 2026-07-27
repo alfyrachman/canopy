@@ -629,7 +629,10 @@ func (s *Server) DelVote(w http.ResponseWriter, r *http.Request, _ httprouter.Pa
 		return
 	}
 	// Delete the proposal vote
-	proposals.Del(j.Proposal)
+	if err := proposals.Del(j.Proposal); err != nil {
+		write(w, err, http.StatusBadRequest)
+		return
+	}
 	// Save the updated proposals back to the file system
 	if err := proposals.SaveToFile(s.config.DataDirPath); err != nil {
 		write(w, err, http.StatusInternalServerError)

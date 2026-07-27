@@ -134,7 +134,7 @@ func (s *Server) updatePollResults() {
 				return
 			}
 
-			s.readOnlyState(0, func(sm *fsm.StateMachine) lib.ErrorI {
+			return s.readOnlyState(0, func(sm *fsm.StateMachine) lib.ErrorI {
 				// cleanup old polls
 				p.Cleanup(sm.Height())
 				if err := p.SaveToFile(s.config.DataDirPath); err != nil {
@@ -153,10 +153,8 @@ func (s *Server) updatePollResults() {
 				s.pollMux.Unlock()
 				return nil
 			})
-			return nil
-
 		}(); err != nil {
-			// s.logger.Error(err.Error())
+			s.logger.Debugf("updatePollResults() failed with err: %s", err.Error())
 		}
 		time.Sleep(time.Second * 3)
 	}
@@ -191,7 +189,9 @@ func (s *Server) startHeapProfiler() {
 		if err = pprof.WriteHeapProfile(f); err != nil {
 			s.logger.Errorf("could not write memory profile: %v", err)
 		}
-		f.Close()
+		if err = f.Close(); err != nil {
+			s.logger.Errorf("could not close memory profile: %v", err)
+		}
 		// Alternate between two files
 		if fileName == "heap1.out" {
 			fileName = "heap2.out"
@@ -283,6 +283,15 @@ func (s *Server) readOnlyStateFromHeightParams(w http.ResponseWriter, r *http.Re
 		return
 	}
 	return s.readOnlyState(ptr.GetHeight(), callback)
+}
+
+// writeStateErr writes an error response for a failed read-only state operation
+// NOTE: the callbacks passed to readOnlyState() are responsible for writing their own errors,
+// so any error surfacing here means no response was written for the request yet
+func writeStateErr(w http.ResponseWriter, err lib.ErrorI) {
+	if err != nil {
+		write(w, err, http.StatusInternalServerError)
+	}
 }
 
 // readOnlyState is a helper function to safely wrap TimeMachine access
@@ -379,7 +388,9 @@ func (s *Server) runStaticFileServer(fileSys fs.FS, dir, port string, conf lib.C
 			// Set the response header as HTML and write the injected content to the response
 			w.Header().Set("Content-Type", "text/html")
 			w.WriteHeader(http.StatusOK)
-			w.Write([]byte(injectedHTML))
+			if _, e = w.Write([]byte(injectedHTML)); e != nil {
+				s.logger.Errorf("could not write index html: %v", e)
+			}
 		}
 
 		// Serve index.html for root path

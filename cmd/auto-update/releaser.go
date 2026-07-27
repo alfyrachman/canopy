@@ -345,9 +345,12 @@ func (sm *SnapshotManager) DownloadAndExtract(ctx context.Context, path string, 
 	if err != nil {
 		return err
 	}
-	snapshot.Close()
+	// close the file to ensure the download is fully flushed to disk before extracting
+	if err = snapshot.Close(); err != nil {
+		return fmt.Errorf("failed to close snapshot file: %w", err)
+	}
 	// always remove the snapshot file after downloading
-	defer os.Remove(snapshot.Name())
+	defer func() { _ = os.Remove(snapshot.Name()) }()
 	// extract the snapshot
 	return Extract(ctx, snapshot.Name(), path)
 }
@@ -391,8 +394,8 @@ func (sm *SnapshotManager) Replace(snapshotPath string, dbPath string) (err erro
 			_ = os.RemoveAll(snapshotPath)
 			return
 		}
-		// success: remove backup
-		os.RemoveAll(backupPath)
+		// success: remove backup - best effort, the replace already succeeded
+		_ = os.RemoveAll(backupPath)
 	}()
 	// move current DB to backup if it exists
 	if err := os.Rename(dbPath, backupPath); err != nil {
