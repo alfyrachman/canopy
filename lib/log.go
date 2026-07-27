@@ -207,7 +207,7 @@ func NewLogger(config LoggerConfig, dataDirPath ...string) LoggerI {
 		}
 		logPath := filepath.Join(dataDirPath[0], LogDirectory, LogFileName)
 		if _, err := os.Stat(logPath); errors.Is(err, os.ErrNotExist) {
-			if err = os.MkdirAll(filepath.Join(dataDirPath[0], LogDirectory), os.ModePerm); err != nil {
+			if err = os.MkdirAll(filepath.Join(dataDirPath[0], LogDirectory), 0755); err != nil {
 				panic(err)
 			}
 		}

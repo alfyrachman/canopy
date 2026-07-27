@@ -1,5 +1,6 @@
 import React, { useMemo, useCallback, useRef, useEffect, useState } from 'react';
 import { Check, Copy, Download, Pause, Play, Trash2 } from 'lucide-react';
+import { escapeHtml } from '@/core/format';
 
 interface NodeLogsProps {
     logs: string[];
@@ -71,7 +72,7 @@ export default function NodeLogs({
             [/(Producing proposal as leader)/g, '<span style="color: #f59e0b; font-weight: 500">$1</span>']
         ];
 
-        let html = line;
+        let html = escapeHtml(line);
         for (const [pattern, replacement] of patterns) {
             html = html.replace(pattern, replacement as string);
         }

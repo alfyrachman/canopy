@@ -134,6 +134,10 @@ type RPCConfig struct {
 	RCSubscriberWriteTimeoutMS int    `json:"rcSubscriberWriteTimeoutMS"` // ws write timeout for publishing root-chain info
 	RCSubscriberPongWaitS      int    `json:"rcSubscriberPongWaitS"`      // time to wait for pong responses
 	RCSubscriberPingPeriodS    int    `json:"rcSubscriberPingPeriodS"`    // how often to ping subscribers
+
+	AdminListenHost     string   `json:"adminListenHost"`     // the interface the (unauthenticated) admin rpc and pprof servers bind to
+	AdminAllowedOrigins []string `json:"adminAllowedOrigins"` // CORS origins allowed to call the admin rpc, defaults to the loopback wallet and explorer origins
+	ProfilingEnabled    bool     `json:"profilingEnabled"`    // whether the pprof debug endpoints are served
 }
 
 // RootChain defines a rpc url to a possible 'root chain' which is used if the governance parameter RootChainId == ChainId
@@ -150,6 +154,8 @@ func DefaultRPCConfig() RPCConfig {
 		RPCPort:                    "50002",                    // the rpc is served on localhost:50002
 		AdminPort:                  "50003",                    // the admin rpc is served on localhost:50003
 		ProfilingPort:              "6060",                     // the pprof profiling server is served on localhost:6060
+		AdminListenHost:            "localhost",                // the admin rpc and pprof servers are loopback only
+		ProfilingEnabled:           false,                      // the pprof debug endpoints are disabled
 		RPCUrl:                     "http://localhost:50002",   // use a local rpc by default
 		AdminRPCUrl:                "http://localhost:50003",   // use a local admin rpc by default
 		TimeoutS:                   3,                          // the rpc timeout is 3 seconds
@@ -359,7 +365,7 @@ func (c Config) WriteToFile(filepath string) error {
 		return err
 	}
 	// write the config.json file to the data directory
-	return os.WriteFile(filepath, jsonBytes, os.ModePerm)
+	return os.WriteFile(filepath, jsonBytes, 0644)
 }
 
 // NewConfigFromFile() populates a Config object from a JSON file
