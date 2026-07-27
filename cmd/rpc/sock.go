@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +30,23 @@ const (
 	defaultMaxRCSubscribers           = 512
 	defaultMaxRCSubscribersPerChain   = 128
 )
+
+// checkWebsocketOrigin only accepts browser connections coming from the node itself, non-browser
+// clients (like peer nodes) don't send an Origin header and are always allowed
+func checkWebsocketOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	if u.Hostname() == localhost || u.Hostname() == loopbackIP {
+		return true
+	}
+	return strings.EqualFold(u.Host, r.Host)
+}
 
 // RCManager handles a group of root-chain sock clients
 type RCManager struct {
@@ -88,7 +106,7 @@ func NewRCManager(controller *controller.Controller, config lib.Config, logger l
 		subscribers:                make(map[uint64][]*RCSubscriber),
 		l:                          controller.Mutex,
 		afterRCUpdate:              controller.UpdateRootChainInfo,
-		upgrader:                   websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }},
+		upgrader:                   websocket.Upgrader{CheckOrigin: checkWebsocketOrigin},
 		log:                        logger,
 		rcSubscriberReadLimitBytes: readLimit,
 		rcSubscriberWriteTimeout:   writeTimeout,

@@ -5,7 +5,7 @@ import { Copy } from 'lucide-react'
 import { useOrder } from '../../hooks/useApi'
 import toast from 'react-hot-toast'
 
-import { formatDecimalWithSubscript, formatLocaleNumber, formatMicroCNPY } from '../../lib/utils'
+import { escapeHtml, formatDecimalWithSubscript, formatLocaleNumber, formatMicroCNPY } from '../../lib/utils'
 import { GREEN_BADGE_CLASS } from '../ui/badgeStyles'
 
 const SWAP_DECIMAL_PLACES = 6
@@ -196,9 +196,9 @@ const OrderDetailPage: React.FC = () => {
                                                         <span
                                                             className="flex-1"
                                                             dangerouslySetInnerHTML={{
-                                                                __html: line
-                                                                    .replace(/(".*?")\s*:/g, '<span class="text-blue-400">$1</span>:')
-                                                                    .replace(/:\s*(".*?")/g, ': <span class="text-primary">$1</span>')
+                                                                __html: escapeHtml(line)
+                                                                    .replace(/(&quot;.*?&quot;)\s*:/g, '<span class="text-blue-400">$1</span>:')
+                                                                    .replace(/:\s*(&quot;.*?&quot;)/g, ': <span class="text-primary">$1</span>')
                                                                     .replace(/:\s*(\d+)/g, ': <span class="text-yellow-400">$1</span>')
                                                                     .replace(/:\s*(true|false|null)/g, ': <span class="text-purple-400">$1</span>')
                                                                     .replace(/({|}|\[|\])/g, '<span class="text-gray-500">$1</span>')

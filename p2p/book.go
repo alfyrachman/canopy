@@ -407,10 +407,10 @@ func (p *PeerBook) WriteToFile() error {
 		return err
 	}
 	// create all necessary directories
-	if err = os.MkdirAll(filepath.Dir(p.path), os.ModePerm); err != nil {
+	if err = os.MkdirAll(filepath.Dir(p.path), 0755); err != nil {
 		return err
 	}
-	return os.WriteFile(p.path, configBz, os.ModePerm)
+	return os.WriteFile(p.path, configBz, 0644)
 }
 
 // SaveRoutine() periodically saves the book to a json file

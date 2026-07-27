@@ -261,3 +261,14 @@ export function formatPaginationRange(start: number, end: number): string {
     if (start === end) return `${start}`
     return `${start} to ${end}`
 }
+
+// escapeHtml escapes HTML metacharacters so untrusted values can be safely used
+// inside a `dangerouslySetInnerHTML` payload
+export function escapeHtml(value: string): string {
+    return value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+}

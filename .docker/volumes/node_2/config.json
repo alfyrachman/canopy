@@ -18,6 +18,8 @@
   "explorerPort": "40001",
   "rpcPort": "40002",
   "adminPort": "40003",
+  "adminListenHost": "0.0.0.0",
+  "profilingEnabled": true,
   "rpcURL": "http://localhost:40002",
   "adminRPCUrl": "http://localhost:40003",
   "timeoutS": 3,

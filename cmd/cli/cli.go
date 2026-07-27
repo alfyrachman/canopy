@@ -154,7 +154,7 @@ func getFirstPassword(log lib.LoggerI) string {
 // InitializeDataDirectory() populates the data directory with configuration and data files if missing
 func InitializeDataDirectory(dataDirPath string, log lib.LoggerI) (c lib.Config, privateValKey crypto.PrivateKeyI) {
 	// make the data dir if missing
-	if err := os.MkdirAll(dataDirPath, os.ModePerm); err != nil {
+	if err := os.MkdirAll(dataDirPath, 0700); err != nil {
 		log.Fatal(err.Error())
 	}
 	// make the config.json file if missing
@@ -290,7 +290,7 @@ func WriteDefaultGenesisFile(validatorPrivateKey crypto.PrivateKeyI, genesisFile
 		Params: fsm.DefaultParams(),
 	}
 	bz, _ := json.MarshalIndent(j, "", "  ")
-	if err := os.WriteFile(genesisFilePath, bz, 0777); err != nil {
+	if err := os.WriteFile(genesisFilePath, bz, 0644); err != nil {
 		panic(err)
 	}
 }

@@ -15,3 +15,14 @@ export const formatTokenAmount = (
 
 export const withSymbol = (v: number, symbol: string, frac=2) =>
     `${v.toLocaleString(undefined, { maximumFractionDigits: frac })} ${symbol}`
+
+// escapeHtml escapes HTML metacharacters so untrusted values can be safely used
+// inside a `dangerouslySetInnerHTML` payload
+export function escapeHtml(value: string): string {
+    return value
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;')
+}

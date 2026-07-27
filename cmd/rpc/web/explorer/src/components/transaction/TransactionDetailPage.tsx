@@ -6,7 +6,7 @@ import { useTxByHash, useBlockByHeight, useLatestBlock } from '../../hooks/useAp
 import toast from 'react-hot-toast'
 import { format, formatDistanceToNow, parseISO, isValid } from 'date-fns'
 
-import { toCNPY, extractAmountMicro } from '../../lib/utils'
+import { escapeHtml, toCNPY, extractAmountMicro } from '../../lib/utils'
 import TransactionTypeBadge from './TransactionTypeBadge'
 
 // Helper function to format fee - shows in CNPY (converted from micro denomination)
@@ -718,7 +718,7 @@ const TransactionDetailPage: React.FC = () => {
                                                     <span
                                                         className="flex-1"
                                                         dangerouslySetInnerHTML={{
-                                                            __html: line || '&nbsp;'
+                                                            __html: escapeHtml(line) || '&nbsp;'
                                                         }}
                                                     />
                                                 </div>

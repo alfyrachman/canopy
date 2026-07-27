@@ -28,7 +28,9 @@ import (
 )
 
 const (
-	colon = ":"
+	colon      = ":"
+	localhost  = "localhost"
+	loopbackIP = "127.0.0.1"
 
 	// uses golang's semver naming convention
 	// https://pkg.go.dev/golang.org/x/mod/semver
@@ -79,10 +81,19 @@ func NewServer(controller *controller.Controller, config lib.Config, logger lib.
 // Start initializes the Canopy RPC servers
 func (s *Server) Start() {
 	hostport := strings.Split(s.config.ListenAddress, ":")
+	// The admin rpc is unauthenticated: it is bound to its own (loopback by default) interface
+	// and only accepts cross origin calls from the configured web wallet and explorer origins
+	adminHost := s.config.AdminListenHost
+	if adminHost == "" {
+		adminHost = localhost
+	}
+	adminOrigins := s.adminAllowedOrigins()
 	// Start the Query and Admin RPC servers concurrently
-	go s.startRPC(createRouter(s), hostport[0], s.config.RPCPort)
-	go s.startRPC(createAdminRouter(s), hostport[0], s.config.AdminPort)
-	go s.startRPC(createDebugRouter(), hostport[0], s.config.ProfilingPort)
+	go s.startRPC(createRouter(s), hostport[0], s.config.RPCPort, []string{"*"})
+	go s.startRPC(createAdminRouter(s), adminHost, s.config.AdminPort, adminOrigins)
+	if s.config.ProfilingEnabled {
+		go s.startRPC(createDebugRouter(), adminHost, s.config.ProfilingPort, adminOrigins)
+	}
 
 	// Start tasks to update poll results and poll root chain information
 	go s.updatePollResults()
@@ -102,12 +113,27 @@ func (s *Server) Start() {
 	s.startStaticFileServers()
 }
 
-// startRPC starts an RPC server with the provided router and port
-func (s *Server) startRPC(router *httprouter.Router, host, port string) {
+// adminAllowedOrigins returns the CORS origins permitted to call the admin rpc
+func (s *Server) adminAllowedOrigins() (origins []string) {
+	// an explicit configuration always wins
+	if len(s.config.AdminAllowedOrigins) != 0 {
+		return s.config.AdminAllowedOrigins
+	}
+	// otherwise allow the locally served web wallet and block explorer
+	for _, host := range []string{localhost, loopbackIP} {
+		for _, port := range []string{s.config.WalletPort, s.config.ExplorerPort} {
+			origins = append(origins, "http://"+host+colon+port)
+		}
+	}
+	return
+}
+
+// startRPC starts an RPC server with the provided router, port and CORS origins
+func (s *Server) startRPC(router *httprouter.Router, host, port string, allowedOrigins []string) {
 
 	// Create CORS policy
 	cor := cors.New(cors.Options{
-		AllowedOrigins: []string{"*"},
+		AllowedOrigins: allowedOrigins,
 		AllowedMethods: []string{"GET", "OPTIONS", "POST"},
 	})
 

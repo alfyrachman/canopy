@@ -4,7 +4,7 @@ import { Copy } from 'lucide-react'
 import toast from 'react-hot-toast'
 import blockDetailTexts from '../../data/blockDetail.json'
 import { GREEN_BADGE_CLASS } from '../ui/badgeStyles'
-import { formatCNPY } from '../../lib/utils'
+import { escapeHtml, formatCNPY } from '../../lib/utils'
 
 interface BlockDetailInfoProps {
     block: {
@@ -95,9 +95,9 @@ const BlockDetailInfo: React.FC<BlockDetailInfoProps> = ({ block, blockData }) =
                                         <span
                                             className="flex-1"
                                             dangerouslySetInnerHTML={{
-                                                __html: line
-                                                    .replace(/(".*?")\s*:/g, '<span class="text-blue-400">$1</span>:')
-                                                    .replace(/:\s*(".*?")/g, ': <span class="text-primary">$1</span>')
+                                                __html: escapeHtml(line)
+                                                    .replace(/(&quot;.*?&quot;)\s*:/g, '<span class="text-blue-400">$1</span>:')
+                                                    .replace(/:\s*(&quot;.*?&quot;)/g, ': <span class="text-primary">$1</span>')
                                                     .replace(/:\s*(\d+)/g, ': <span class="text-yellow-400">$1</span>')
                                                     .replace(/:\s*(true|false|null)/g, ': <span class="text-purple-400">$1</span>')
                                                     .replace(/({|}|\[|\])/g, '<span class="text-gray-500">$1</span>')
