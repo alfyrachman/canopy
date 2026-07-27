@@ -653,109 +653,97 @@ func (s *Server) IndexerBlobsCached(height uint64) (*fsm.IndexerBlobs, []byte, l
 	return blobDelta, deltaBytes, nil
 }
 
+// writeResult writes the result of a handler callback, using a 'bad request' status upon error
+func writeResult(w http.ResponseWriter, result any, err lib.ErrorI) {
+	if err != nil {
+		write(w, err, http.StatusBadRequest)
+		return
+	}
+	write(w, result, http.StatusOK)
+}
+
+// stateParams unmarshal the request into a new T and executes the callback against a read-only state machine at the requested height
+func stateParams[T any, PT interface {
+	*T
+	queryWithHeight
+}](s *Server, w http.ResponseWriter, r *http.Request, callback func(*fsm.StateMachine, PT) (any, lib.ErrorI)) {
+	req := PT(new(T))
+	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) lib.ErrorI {
+		result, err := callback(state, req)
+		writeResult(w, result, err)
+		return nil
+	})
+}
+
+// indexerParams unmarshal the request into a new T and executes the callback against a read-only indexer store
+func indexerParams[T any](s *Server, w http.ResponseWriter, r *http.Request, callback func(lib.StoreI, *T) (any, lib.ErrorI)) {
+	// initialize and populate the request object
+	req := new(T)
+	if ok := unmarshal(w, r, req); !ok {
+		return
+	}
+	// set up the store for the request context
+	st, ok := s.setupStore(w)
+	if !ok {
+		return
+	}
+	// ensure that the store is discarded safely after processing
+	defer st.Discard()
+	result, err := callback(st, req)
+	writeResult(w, result, err)
+}
+
+// latestIfZero resolves a height of '0' to the newest height in the store
+func latestIfZero(st lib.StoreI, height uint64) uint64 {
+	if height == 0 {
+		return st.Version() - 1
+	}
+	return height
+}
+
 // orderParams is a helper function to abstract common workflows around a callback requiring a state machine and order request
 func (s *Server) orderParams(w http.ResponseWriter, r *http.Request, callback func(s *fsm.StateMachine, request *orderRequest) (any, lib.ErrorI)) {
-	// initialize a new orderRequest object
-	req := new(orderRequest)
-	// execute the callback with the state machine and request
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
-		p, err := callback(state, req)
-		if err != nil {
-			write(w, err, http.StatusBadRequest)
-			return
-		}
-		write(w, p, http.StatusOK)
-		return
-	})
+	stateParams(s, w, r, callback)
 }
 
 // ordersParams is a helper function to abstract common workflows around a callback requiring a state machine and orders request
 func (s *Server) ordersParams(w http.ResponseWriter, r *http.Request, callback func(s *fsm.StateMachine, request *ordersRequest) (any, lib.ErrorI)) {
-	// initialize a new ordersRequest object
-	req := new(ordersRequest)
-	// execute the callback with the state machine and request
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
-		p, err := callback(state, req)
-		if err != nil {
-			write(w, err, http.StatusBadRequest)
-			return
-		}
-		write(w, p, http.StatusOK)
-		return
-	})
+	stateParams(s, w, r, callback)
 }
 
 // heightParams is a helper function to abstract common workflows around a callback requiring a state machine
 func (s *Server) heightParams(w http.ResponseWriter, r *http.Request, callback func(s *fsm.StateMachine) (any, lib.ErrorI)) {
-	req := new(heightRequest)
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
-		p, err := callback(state)
-		if err != nil {
-			write(w, err, http.StatusBadRequest)
-			return
-		}
-		write(w, p, http.StatusOK)
-		return
+	stateParams(s, w, r, func(state *fsm.StateMachine, _ *heightRequest) (any, lib.ErrorI) {
+		return callback(state)
 	})
 }
 
 // heightPaginated is a helper function to abstract common workflows around a callback requiring a state machine and page parameters
 func (s *Server) heightPaginated(w http.ResponseWriter, r *http.Request, callback func(s *fsm.StateMachine, p *paginatedHeightRequest) (any, lib.ErrorI)) {
-	req := new(paginatedHeightRequest)
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
-		p, err := callback(state, req)
-		if err != nil {
-			write(w, err, http.StatusBadRequest)
-			return
-		}
-		write(w, p, http.StatusOK)
-		return
-	})
+	stateParams(s, w, r, callback)
 }
 
 // heightAndAddressParams is a helper function to execute a callback with a state machine and address as parameters
 func (s *Server) heightAndAddressParams(w http.ResponseWriter, r *http.Request, callback func(*fsm.StateMachine, lib.HexBytes) (any, lib.ErrorI)) {
-	req := new(heightAndAddressRequest)
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
+	stateParams(s, w, r, func(state *fsm.StateMachine, req *heightAndAddressRequest) (any, lib.ErrorI) {
 		if req.Address == nil {
-			write(w, fsm.ErrAddressEmpty(), http.StatusBadRequest)
-			return
+			return nil, fsm.ErrAddressEmpty()
 		}
-		p, err := callback(state, req.Address)
-		if err != nil {
-			write(w, err, http.StatusBadRequest)
-			return
-		}
-		write(w, p, http.StatusOK)
-		return
+		return callback(state, req.Address)
 	})
 }
 
 // heightAndIdParams is a helper function to execute a callback with a state machine and ID as parameters
 func (s *Server) heightAndIdParams(w http.ResponseWriter, r *http.Request, callback func(*fsm.StateMachine, uint64) (any, lib.ErrorI)) {
-	req := new(heightAndIdRequest)
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
-		p, err := callback(state, req.ID)
-		if err != nil {
-			write(w, err, http.StatusBadRequest)
-			return
-		}
-		write(w, p, http.StatusOK)
-		return
+	stateParams(s, w, r, func(state *fsm.StateMachine, req *heightAndIdRequest) (any, lib.ErrorI) {
+		return callback(state, req.ID)
 	})
 }
 
 // heightIdAndPointsParams is a helper function to execute a callback with a state machine, ID and points as parameters
 func (s *Server) heightIdAndPointsParams(w http.ResponseWriter, r *http.Request, callback func(*fsm.StateMachine, uint64, bool) (any, lib.ErrorI)) {
-	req := new(heightIdAndPointsRequest)
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
-		p, err := callback(state, req.ID, req.Points)
-		if err != nil {
-			write(w, err, http.StatusBadRequest)
-			return
-		}
-		write(w, p, http.StatusOK)
-		return
+	stateParams(s, w, r, func(state *fsm.StateMachine, req *heightIdAndPointsRequest) (any, lib.ErrorI) {
+		return callback(state, req.ID, req.Points)
 	})
 }
 
@@ -793,166 +781,58 @@ func (s *Server) getDoubleStateMachineFromHeightParams(w http.ResponseWriter, r 
 
 // heightIndexer is a helper function to abstract common workflows around a callback requiring height and page params
 func (s *Server) heightIndexer(w http.ResponseWriter, r *http.Request, callback func(s lib.StoreI, h uint64, p lib.PageParams) (any, lib.ErrorI)) {
-	// Initialize a new paginatedHeightRequest
-	req := new(paginatedHeightRequest)
-	// Attempt to unmarshal the request into the req object
-	if ok := unmarshal(w, r, req); !ok {
-		return
-	}
-	// Set up the store for the request context
-	st, ok := s.setupStore(w)
-	if !ok {
-		return
-	}
-	// Ensure that the store is discarded safely after processing
-	defer st.Discard()
-	if req.Height == 0 {
-		req.Height = st.Version() - 1
-	}
-	// Execute callback with store, height, and pagination parameters
-	p, err := callback(st, req.Height, req.PageParams)
-	if err != nil {
-		write(w, err, http.StatusBadRequest)
-		return
-	}
-	// Write the successful result to the response
-	write(w, p, http.StatusOK)
+	indexerParams(s, w, r, func(st lib.StoreI, req *paginatedHeightRequest) (any, lib.ErrorI) {
+		return callback(st, latestIfZero(st, req.Height), req.PageParams)
+	})
 }
 
 // idIndexer is a helper function to abstract common workflows around a callback requiring id and page params
 func (s *Server) idIndexer(w http.ResponseWriter, r *http.Request, callback func(s lib.StoreI, id uint64, p lib.PageParams) (any, lib.ErrorI)) {
-	// Initialize a new paginatedHeightRequest
-	req := new(paginatedIdRequest)
-	// Attempt to unmarshal the request into the req object
-	if ok := unmarshal(w, r, req); !ok {
-		return
-	}
-	// Set up the store for the request context
-	st, ok := s.setupStore(w)
-	if !ok {
-		return
-	}
-	// Ensure that the store is discarded safely after processing
-	defer st.Discard()
-	// Execute callback with store, height, and pagination parameters
-	p, err := callback(st, req.ID, req.PageParams)
-	if err != nil {
-		write(w, err, http.StatusBadRequest)
-		return
-	}
-	// Write the successful result to the response
-	write(w, p, http.StatusOK)
+	indexerParams(s, w, r, func(st lib.StoreI, req *paginatedIdRequest) (any, lib.ErrorI) {
+		return callback(st, req.ID, req.PageParams)
+	})
 }
 
 // heightAndAddrIndexer is a helper function to abstract common workflows around a callback requiring height and address parameters
 func (s *Server) heightAndAddrIndexer(w http.ResponseWriter, r *http.Request, callback func(s lib.StoreI, h uint64, address lib.HexBytes) (any, lib.ErrorI)) {
-	req := new(heightAndAddressRequest)
-	if ok := unmarshal(w, r, req); !ok {
-		return
-	}
-	st, ok := s.setupStore(w)
-	if !ok {
-		return
-	}
-	defer st.Discard()
-	if req.Height == 0 {
-		req.Height = st.Version() - 1
-	}
-	p, err := callback(st, req.Height, req.Address)
-	if err != nil {
-		write(w, err, http.StatusBadRequest)
-		return
-	}
-	write(w, p, http.StatusOK)
+	indexerParams(s, w, r, func(st lib.StoreI, req *heightAndAddressRequest) (any, lib.ErrorI) {
+		return callback(st, latestIfZero(st, req.Height), req.Address)
+	})
 }
 
 // heightAndIdIndexer is a helper function to abstract common workflows around a callback requiring height and ID parameters
 func (s *Server) heightAndIdIndexer(w http.ResponseWriter, r *http.Request, callback func(s lib.StoreI, h, id uint64) (any, lib.ErrorI)) {
-	req := new(heightAndIdRequest)
-	if ok := unmarshal(w, r, req); !ok {
-		return
-	}
-	st, ok := s.setupStore(w)
-	if !ok {
-		return
-	}
-	defer st.Discard()
-	if req.Height == 0 {
-		req.Height = st.Version() - 1
-	}
-	p, err := callback(st, req.Height, req.ID)
-	if err != nil {
-		write(w, err, http.StatusBadRequest)
-		return
-	}
-	write(w, p, http.StatusOK)
+	indexerParams(s, w, r, func(st lib.StoreI, req *heightAndIdRequest) (any, lib.ErrorI) {
+		return callback(st, latestIfZero(st, req.Height), req.ID)
+	})
 }
 
 // hashIndexer is a helper function to abstract common workflows around a callback requiring a hash parameter
 func (s *Server) hashIndexer(w http.ResponseWriter, r *http.Request, callback func(s lib.StoreI, h lib.HexBytes) (any, lib.ErrorI)) {
-	req := new(hashRequest)
-	if ok := unmarshal(w, r, req); !ok {
-		return
-	}
-	st, ok := s.setupStore(w)
-	if !ok {
-		return
-	}
-	defer st.Discard()
-	bz, err := lib.StringToBytes(req.Hash)
-	if err != nil {
-		write(w, err, http.StatusBadRequest)
-		return
-	}
-	p, err := callback(st, bz)
-	if err != nil {
-		write(w, err, http.StatusBadRequest)
-		return
-	}
-	write(w, p, http.StatusOK)
+	indexerParams(s, w, r, func(st lib.StoreI, req *hashRequest) (any, lib.ErrorI) {
+		bz, err := lib.StringToBytes(req.Hash)
+		if err != nil {
+			return nil, err
+		}
+		return callback(st, bz)
+	})
 }
 
 // addrIndexer is a helper function to abstract common workflows around a callback requiring an address and page parameterse
 func (s *Server) addrIndexer(w http.ResponseWriter, r *http.Request, callback func(s lib.StoreI, a crypto.AddressI, p lib.PageParams) (any, lib.ErrorI)) {
-	req := new(paginatedAddressRequest)
-	if ok := unmarshal(w, r, req); !ok {
-		return
-	}
-	st, ok := s.setupStore(w)
-	if !ok {
-		return
-	}
-	defer st.Discard()
-	if req.Address == nil {
-		write(w, fsm.ErrAddressEmpty(), http.StatusBadRequest)
-		return
-	}
-	p, err := callback(st, crypto.NewAddressFromBytes(req.Address), req.PageParams)
-	if err != nil {
-		write(w, err, http.StatusBadRequest)
-		return
-	}
-	write(w, p, http.StatusOK)
+	indexerParams(s, w, r, func(st lib.StoreI, req *paginatedAddressRequest) (any, lib.ErrorI) {
+		if req.Address == nil {
+			return nil, fsm.ErrAddressEmpty()
+		}
+		return callback(st, crypto.NewAddressFromBytes(req.Address), req.PageParams)
+	})
 }
 
-// pageIndexer is a helper function to abstract common workflows around a callback requiring an address and page parameterse
-// TODO very similar to above
+// pageIndexer is a helper function to abstract common workflows around a callback requiring page parameters, tolerating an empty address
 func (s *Server) pageIndexer(w http.ResponseWriter, r *http.Request, callback func(s lib.StoreI, a crypto.AddressI, p lib.PageParams) (any, lib.ErrorI)) {
-	req := new(paginatedAddressRequest)
-	if ok := unmarshal(w, r, req); !ok {
-		return
-	}
-	st, ok := s.setupStore(w)
-	if !ok {
-		return
-	}
-	defer st.Discard()
-	p, err := callback(st, crypto.NewAddressFromBytes(req.Address), req.PageParams)
-	if err != nil {
-		write(w, err, http.StatusBadRequest)
-		return
-	}
-	write(w, p, http.StatusOK)
+	indexerParams(s, w, r, func(st lib.StoreI, req *paginatedAddressRequest) (any, lib.ErrorI) {
+		return callback(st, crypto.NewAddressFromBytes(req.Address), req.PageParams)
+	})
 }
 
 // setupStore creates a new store from the state machine's database. This store must be closed safely with Discard()

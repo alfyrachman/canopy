@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
+	"google.golang.org/protobuf/reflect/protoregistry"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -141,24 +142,8 @@ func (r *PluginSchemaRegistry) Register(config *PluginConfig) ErrorI {
 	byCommonMessageName := make(map[string]protoreflect.MessageDescriptor)
 
 	// for each transaction type URL - register it
-	for _, typeURL := range config.TransactionTypeUrls {
-		name := typeURL
-		if idx := strings.LastIndex(typeURL, "/"); idx >= 0 {
-			name = typeURL[idx+1:]
-		}
-		if name == "" {
-			return ErrInvalidPluginSchema(fmt.Errorf("empty message name in type url %q", typeURL))
-		}
-		desc, e := files.FindDescriptorByName(protoreflect.FullName(name))
-		if e != nil {
-			return ErrInvalidPluginSchema(fmt.Errorf("message %s: %w", name, e))
-		}
-		md, ok := desc.(protoreflect.MessageDescriptor)
-		if !ok {
-			return ErrInvalidPluginSchema(fmt.Errorf("descriptor %s is not a message", name))
-		}
-		byFullyQualifiedName[name] = md
-		byTypeURL[typeURL] = md
+	if e := registerTypeURLs(files, config.TransactionTypeUrls, byFullyQualifiedName, byTypeURL); e != nil {
+		return e
 	}
 
 	// for each transaction (message) common name - register it
@@ -176,7 +161,22 @@ func (r *PluginSchemaRegistry) Register(config *PluginConfig) ErrorI {
 	}
 
 	// for each event type URL - register it
-	for _, typeURL := range config.EventTypeUrls {
+	if e := registerTypeURLs(files, config.EventTypeUrls, byFullyQualifiedName, byTypeURL); e != nil {
+		return e
+	}
+
+	r.mu.Lock()
+	r.byFullyQualifiedName = byFullyQualifiedName
+	r.byTypeURL = byTypeURL
+	r.byCommonMessageName = byCommonMessageName
+	r.mu.Unlock()
+
+	return nil
+}
+
+// registerTypeURLs() resolves each type url against the plugin files and indexes the descriptor by name and by type url
+func registerTypeURLs(files *protoregistry.Files, typeURLs []string, byFullyQualifiedName, byTypeURL map[string]protoreflect.MessageDescriptor) ErrorI {
+	for _, typeURL := range typeURLs {
 		name := typeURL
 		if idx := strings.LastIndex(typeURL, "/"); idx >= 0 {
 			name = typeURL[idx+1:]
@@ -195,13 +195,6 @@ func (r *PluginSchemaRegistry) Register(config *PluginConfig) ErrorI {
 		byFullyQualifiedName[name] = md
 		byTypeURL[typeURL] = md
 	}
-
-	r.mu.Lock()
-	r.byFullyQualifiedName = byFullyQualifiedName
-	r.byTypeURL = byTypeURL
-	r.byCommonMessageName = byCommonMessageName
-	r.mu.Unlock()
-
 	return nil
 }
 

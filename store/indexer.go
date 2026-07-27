@@ -447,39 +447,13 @@ func (t *Indexer) getEvents(prefix []byte, newestToOldest bool, p lib.PageParams
 }
 
 // getEventsNonPaginated() gets the events in sorted order by block.index in a slice format
-func (t *Indexer) getEventsNonPaginated(prefix []byte, newestToOldest bool) (results []*lib.Event, err lib.ErrorI) {
-	var it lib.IteratorI
-	switch newestToOldest {
-	case true:
-		it, err = t.db.RevIterator(prefix)
-	case false:
-		it, err = t.db.Iterator(prefix)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer it.Close()
-	for ; it.Valid(); it.Next() {
-		tx, e := t.getEvent(it.Value())
-		if e != nil {
-			return nil, e
-		}
-		results = append(results, tx)
-	}
-	return
+func (t *Indexer) getEventsNonPaginated(prefix []byte, newestToOldest bool) ([]*lib.Event, lib.ErrorI) {
+	return getAllUnderPrefix(t, prefix, newestToOldest, t.getEvent)
 }
 
 // getEvent() gets the event bytes from the DB and converts it into Event object
 func (t *Indexer) getEvent(hashKey []byte) (*lib.Event, lib.ErrorI) {
-	bz, err := t.db.Get(hashKey)
-	if err != nil {
-		return nil, err
-	}
-	ptr := new(lib.Event)
-	if err = lib.Unmarshal(bz, ptr); err != nil {
-		return nil, err
-	}
-	return ptr, nil
+	return getProto[lib.Event](t, hashKey)
 }
 
 // indexEventByHash() indexes an event by its hash
@@ -601,29 +575,53 @@ func (t *Indexer) checkpointFromKeyValue(key, value []byte) (*lib.Checkpoint, li
 
 // HELPER CODE BELOW
 
-// getQC() gets the QC bytes from the DB and converts it into a QC object
-func (t *Indexer) getQC(heightKey []byte) (*lib.QuorumCertificate, lib.ErrorI) {
+// getProto() gets the bytes at 'key' from the DB and converts them into a new T object
+func getProto[T any](t *Indexer, key []byte) (*T, lib.ErrorI) {
 	// get from db
-	bz, err := t.db.Get(heightKey)
+	bz, err := t.db.Get(key)
 	if err != nil {
 		return nil, err
 	}
-	// convert to QC object
-	ptr := new(lib.QuorumCertificate)
+	// convert to the object
+	ptr := new(T)
 	if err = lib.Unmarshal(bz, ptr); err != nil {
 		return nil, err
 	}
 	return ptr, nil
 }
 
-// getBlock() gets the block bytes from the DB and converts it into a filled BlockResult object including the transactions
-func (t *Indexer) getBlock(hashKey []byte, transactions bool) (*lib.BlockResult, lib.ErrorI) {
-	bz, err := t.db.Get(hashKey)
+// getAllUnderPrefix() collects every object under 'prefix' in sorted order using the callback to load each value
+func getAllUnderPrefix[T any](t *Indexer, prefix []byte, newestToOldest bool, get func(key []byte) (*T, lib.ErrorI)) (results []*T, err lib.ErrorI) {
+	var it lib.IteratorI
+	switch newestToOldest {
+	case true:
+		it, err = t.db.RevIterator(prefix)
+	case false:
+		it, err = t.db.Iterator(prefix)
+	}
 	if err != nil {
 		return nil, err
 	}
-	ptr := new(lib.BlockHeader)
-	if err = lib.Unmarshal(bz, ptr); err != nil {
+	defer it.Close()
+	for ; it.Valid(); it.Next() {
+		result, e := get(it.Value())
+		if e != nil {
+			return nil, e
+		}
+		results = append(results, result)
+	}
+	return
+}
+
+// getQC() gets the QC bytes from the DB and converts it into a QC object
+func (t *Indexer) getQC(heightKey []byte) (*lib.QuorumCertificate, lib.ErrorI) {
+	return getProto[lib.QuorumCertificate](t, heightKey)
+}
+
+// getBlock() gets the block bytes from the DB and converts it into a filled BlockResult object including the transactions
+func (t *Indexer) getBlock(hashKey []byte, transactions bool) (*lib.BlockResult, lib.ErrorI) {
+	ptr, err := getProto[lib.BlockHeader](t, hashKey)
+	if err != nil {
 		return nil, err
 	}
 	if !transactions {
@@ -645,7 +643,7 @@ func (t *Indexer) getBlock(hashKey []byte, transactions bool) (*lib.BlockResult,
 	if err != nil {
 		return nil, err
 	}
-	bz, err = lib.Marshal(&lib.BlockResult{
+	bz, err := lib.Marshal(&lib.BlockResult{
 		BlockHeader:  ptr,
 		Transactions: txs,
 	})
@@ -662,38 +660,12 @@ func (t *Indexer) getBlock(hashKey []byte, transactions bool) (*lib.BlockResult,
 
 // getTx() gets the tx bytes from the DB and converts it into TxResult object
 func (t *Indexer) getTx(key []byte) (*lib.TxResult, lib.ErrorI) {
-	bz, err := t.db.Get(key)
-	if err != nil {
-		return nil, err
-	}
-	ptr := new(lib.TxResult)
-	if err = lib.Unmarshal(bz, ptr); err != nil {
-		return nil, err
-	}
-	return ptr, nil
+	return getProto[lib.TxResult](t, key)
 }
 
 // getTxsNonPaginated() gets the txs in sorted order by block.index in a slice format
-func (t *Indexer) getTxsNonPaginated(prefix []byte, newestToOldest bool) (results []*lib.TxResult, err lib.ErrorI) {
-	var it lib.IteratorI
-	switch newestToOldest {
-	case true:
-		it, err = t.db.RevIterator(prefix)
-	case false:
-		it, err = t.db.Iterator(prefix)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer it.Close()
-	for ; it.Valid(); it.Next() {
-		tx, e := t.getTx(it.Value())
-		if e != nil {
-			return nil, e
-		}
-		results = append(results, tx)
-	}
-	return
+func (t *Indexer) getTxsNonPaginated(prefix []byte, newestToOldest bool) ([]*lib.TxResult, lib.ErrorI) {
+	return getAllUnderPrefix(t, prefix, newestToOldest, t.getTx)
 }
 
 // getTxs() returns a page of transactions in sorted order by block.index

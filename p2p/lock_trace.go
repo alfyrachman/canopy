@@ -14,13 +14,7 @@ import (
 func lockWithTrace(name string, mux *sync.RWMutex, logger lib.LoggerI) func() {
 	start := time.Now()
 	mux.Lock()
-	if wait := time.Since(start); wait > 100*time.Millisecond {
-		if pc, file, line, ok := runtime.Caller(1); ok {
-			logger.Warnf("%s mux lock wait: %s caller=%s:%d (%s)\n%s", name, wait, file, line, runtime.FuncForPC(pc).Name(), debug.Stack())
-		} else {
-			logger.Warnf("%s mux lock wait: %s\n%s", name, wait, debug.Stack())
-		}
-	}
+	traceLockWait(name, "lock", start, logger)
 	return func() { mux.Unlock() }
 }
 
@@ -29,12 +23,20 @@ func lockWithTrace(name string, mux *sync.RWMutex, logger lib.LoggerI) func() {
 func rlockWithTrace(name string, mux *sync.RWMutex, logger lib.LoggerI) func() {
 	start := time.Now()
 	mux.RLock()
-	if wait := time.Since(start); wait > 100*time.Millisecond {
-		if pc, file, line, ok := runtime.Caller(1); ok {
-			logger.Warnf("%s mux rlock wait: %s caller=%s:%d (%s)\n%s", name, wait, file, line, runtime.FuncForPC(pc).Name(), debug.Stack())
-		} else {
-			logger.Warnf("%s mux rlock wait: %s\n%s", name, wait, debug.Stack())
-		}
-	}
+	traceLockWait(name, "rlock", start, logger)
 	return func() { mux.RUnlock() }
+}
+
+// traceLockWait logs the caller of a lock acquisition that waited longer than 100ms
+func traceLockWait(name, kind string, start time.Time, logger lib.LoggerI) {
+	wait := time.Since(start)
+	if wait <= 100*time.Millisecond {
+		return
+	}
+	// skip this frame and the *WithTrace frame to report the actual caller
+	if pc, file, line, ok := runtime.Caller(2); ok {
+		logger.Warnf("%s mux %s wait: %s caller=%s:%d (%s)\n%s", name, kind, wait, file, line, runtime.FuncForPC(pc).Name(), debug.Stack())
+	} else {
+		logger.Warnf("%s mux %s wait: %s\n%s", name, kind, wait, debug.Stack())
+	}
 }

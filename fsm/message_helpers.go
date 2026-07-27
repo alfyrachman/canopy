@@ -567,14 +567,8 @@ func (x *MessageCreateOrder) Recipient() []byte { return nil }
 
 // Check() validates the Message structure
 func (x *MessageCreateOrder) Check() lib.ErrorI {
-	if err := checkChainId(x.ChainId); err != nil {
+	if err := checkOrder(x.ChainId, x.Data, x.AmountForSale, x.RequestedAmount); err != nil {
 		return err
-	}
-	if len(x.Data) > 100 {
-		return ErrInvalidOpcode()
-	}
-	if x.AmountForSale == 0 || x.RequestedAmount == 0 {
-		return ErrInvalidAmount()
 	}
 	if err := ensureEmpty(x.OrderId); err != nil {
 		return err
@@ -631,14 +625,8 @@ func (x *MessageEditOrder) Recipient() []byte { return nil }
 
 // Check() validates the Message structure
 func (x *MessageEditOrder) Check() lib.ErrorI {
-	if err := checkChainId(x.ChainId); err != nil {
+	if err := checkOrder(x.ChainId, x.Data, x.AmountForSale, x.RequestedAmount); err != nil {
 		return err
-	}
-	if len(x.Data) > 100 {
-		return ErrInvalidOpcode()
-	}
-	if x.AmountForSale == 0 || x.RequestedAmount == 0 {
-		return ErrInvalidAmount()
 	}
 	return checkExternalAddress(x.SellerReceiveAddress)
 }
@@ -858,6 +846,20 @@ type jsonMessageDexLiquidityWithdraw struct {
 	ChainId uint64       `json:"chainID"`
 	Percent uint64       `json:"percent"`
 	Address lib.HexBytes `json:"address"`
+}
+
+// checkOrder() validates the chain id, embedded data and amounts shared by the sell order messages
+func checkOrder(chainId uint64, data []byte, amountForSale, requestedAmount uint64) lib.ErrorI {
+	if err := checkChainId(chainId); err != nil {
+		return err
+	}
+	if len(data) > 100 {
+		return ErrInvalidOpcode()
+	}
+	if amountForSale == 0 || requestedAmount == 0 {
+		return ErrInvalidAmount()
+	}
+	return nil
 }
 
 func ensureEmpty(b []byte) lib.ErrorI {

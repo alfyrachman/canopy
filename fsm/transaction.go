@@ -3,6 +3,7 @@ package fsm
 import (
 	"github.com/canopy-network/canopy/lib"
 	"github.com/canopy-network/canopy/lib/crypto"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
 	"math"
 	"time"
@@ -388,23 +389,17 @@ func NewUnpauseTx(signer crypto.PrivateKeyI, from crypto.AddressI, networkId, ch
 
 // NewChangeParamTxUint64() creates a ChangeParamTransaction object (for uint64s) in the interface form of TransactionI
 func NewChangeParamTxUint64(from crypto.PrivateKeyI, space, key string, value, start, end, networkId, chainId, fee, height uint64, memo string) (lib.TransactionI, lib.ErrorI) {
-	a, err := lib.NewAny(&lib.UInt64Wrapper{Value: value})
-	if err != nil {
-		return nil, err
-	}
-	return NewTransaction(from, &MessageChangeParameter{
-		ParameterSpace: space,
-		ParameterKey:   key,
-		ParameterValue: a,
-		StartHeight:    start,
-		EndHeight:      end,
-		Signer:         from.PublicKey().Address().Bytes(),
-	}, networkId, chainId, fee, height, memo)
+	return newChangeParamTx(from, space, key, &lib.UInt64Wrapper{Value: value}, start, end, networkId, chainId, fee, height, memo)
 }
 
 // NewChangeParamTxString() creates a ChangeParamTransaction object (for strings) in the interface form of TransactionI
 func NewChangeParamTxString(from crypto.PrivateKeyI, space, key, value string, start, end, networkId, chainId, fee, height uint64, memo string) (lib.TransactionI, lib.ErrorI) {
-	a, err := lib.NewAny(&lib.StringWrapper{Value: value})
+	return newChangeParamTx(from, space, key, &lib.StringWrapper{Value: value}, start, end, networkId, chainId, fee, height, memo)
+}
+
+// newChangeParamTx() creates a ChangeParamTransaction object for a parameter value of any wrapper type
+func newChangeParamTx(from crypto.PrivateKeyI, space, key string, value proto.Message, start, end, networkId, chainId, fee, height uint64, memo string) (lib.TransactionI, lib.ErrorI) {
+	a, err := lib.NewAny(value)
 	if err != nil {
 		return nil, err
 	}
