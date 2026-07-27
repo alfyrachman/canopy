@@ -317,7 +317,11 @@ func (c *Controller) PluginConnectSync() {
 	if err != nil {
 		c.log.Fatalf("Failed to listen on socket: %v", err)
 	}
-	defer l.Close()
+	defer func() {
+		if err = l.Close(); err != nil {
+			c.log.Warnf("Failed to close plugin socket %s: %v", sockPath, err)
+		}
+	}()
 	// log the listener
 	c.log.Infof("Plugin service listening on socket: %s", sockPath)
 	// wait for a connection

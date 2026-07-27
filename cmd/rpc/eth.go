@@ -232,10 +232,12 @@ func (s *Server) EthBlobBaseFee(a []any) (any, error) { return s.EthGasPrice(a) 
 // EthBlockNumber() returns the height of the chain
 func (s *Server) EthBlockNumber(_ []any) (result any, err error) {
 	// create a read-only state for the latest block
-	_ = s.readOnlyState(0, func(state *fsm.StateMachine) lib.ErrorI {
+	if e := s.readOnlyState(0, func(state *fsm.StateMachine) lib.ErrorI {
 		result = hexutil.Uint64(state.Height() - 1)
 		return nil
-	})
+	}); e != nil {
+		return nil, e
+	}
 	return
 }
 
@@ -252,7 +254,7 @@ func (s *Server) EthGetBalance(args []any) (result any, err error) {
 		return
 	}
 	// create a read-only state for the block tag
-	_ = s.readOnlyState(height, func(state *fsm.StateMachine) (e lib.ErrorI) {
+	if e := s.readOnlyState(height, func(state *fsm.StateMachine) (e lib.ErrorI) {
 		// get the balance for the address
 		balance, e := state.GetAccountBalance(address)
 		if e != nil {
@@ -262,7 +264,9 @@ func (s *Server) EthGetBalance(args []any) (result any, err error) {
 		result = hexutil.Big(*fsm.UpscaleTo18Decimals(balance))
 		// exit
 		return
-	})
+	}); e != nil {
+		return nil, e
+	}
 	return
 }
 

@@ -106,8 +106,7 @@ func (s *StateMachine) SlashAndResetNonSigners(chainId uint64, params *Validator
 	}
 	// reset window state after settlement.
 	// this intentionally drops pending evidence for other chains in the same window.
-	_ = s.DeleteAll(keys)
-	return
+	return s.DeleteAll(keys)
 }
 
 // GetNonSigners() returns all non-quorum-certificate-signers save in the state

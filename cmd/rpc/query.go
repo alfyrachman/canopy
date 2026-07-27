@@ -49,12 +49,12 @@ func (s *Server) Transactions(w http.ResponseWriter, r *http.Request, _ httprout
 // Height responds with the next block version
 func (s *Server) Height(w http.ResponseWriter, _ *http.Request, _ httprouter.Params) {
 	// Create a read-only state for the latest block and write the height
-	s.readOnlyState(0, func(state *fsm.StateMachine) lib.ErrorI {
+	writeStateErr(w, s.readOnlyState(0, func(state *fsm.StateMachine) lib.ErrorI {
 		write(w, &lib.HeightResult{
 			Height: state.Height(),
 		}, http.StatusOK)
 		return nil
-	})
+	}))
 }
 
 // Account responds with an account for the specified address
@@ -219,7 +219,7 @@ func (s *Server) EcoParameters(w http.ResponseWriter, r *http.Request, _ httprou
 		return
 	}
 	// create a read-only state for the latest block and determine economic parameters
-	s.readOnlyState(0, func(state *fsm.StateMachine) lib.ErrorI {
+	writeStateErr(w, s.readOnlyState(0, func(state *fsm.StateMachine) lib.ErrorI {
 		// get the root id
 		rootChainId, err := state.GetRootChainId()
 		if err != nil {
@@ -257,7 +257,7 @@ func (s *Server) EcoParameters(w http.ResponseWriter, r *http.Request, _ httprou
 			DelegateCut:      delegate.Cut,
 		}, http.StatusOK)
 		return nil
-	})
+	}))
 }
 
 // Order gets an order for the specified committee
@@ -485,15 +485,15 @@ func (s *Server) State(w http.ResponseWriter, r *http.Request, _ httprouter.Para
 	}
 	request.Height = parseUint64FromString(r.Form.Get("height"))
 
-	s.readOnlyState(request.Height, func(state *fsm.StateMachine) (err lib.ErrorI) {
+	writeStateErr(w, s.readOnlyState(request.Height, func(state *fsm.StateMachine) lib.ErrorI {
 		exported, err := state.ExportState()
 		if err != nil {
 			write(w, err, http.StatusBadRequest)
-			return
+			return nil
 		}
 		write(w, exported, http.StatusOK)
-		return
-	})
+		return nil
+	}))
 }
 
 // StateDiff returns the different between the state at two block heights
@@ -658,15 +658,15 @@ func (s *Server) orderParams(w http.ResponseWriter, r *http.Request, callback fu
 	// initialize a new orderRequest object
 	req := new(orderRequest)
 	// execute the callback with the state machine and request
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
+	writeStateErr(w, s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) lib.ErrorI {
 		p, err := callback(state, req)
 		if err != nil {
 			write(w, err, http.StatusBadRequest)
-			return
+			return nil
 		}
 		write(w, p, http.StatusOK)
-		return
-	})
+		return nil
+	}))
 }
 
 // ordersParams is a helper function to abstract common workflows around a callback requiring a state machine and orders request
@@ -674,89 +674,89 @@ func (s *Server) ordersParams(w http.ResponseWriter, r *http.Request, callback f
 	// initialize a new ordersRequest object
 	req := new(ordersRequest)
 	// execute the callback with the state machine and request
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
+	writeStateErr(w, s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) lib.ErrorI {
 		p, err := callback(state, req)
 		if err != nil {
 			write(w, err, http.StatusBadRequest)
-			return
+			return nil
 		}
 		write(w, p, http.StatusOK)
-		return
-	})
+		return nil
+	}))
 }
 
 // heightParams is a helper function to abstract common workflows around a callback requiring a state machine
 func (s *Server) heightParams(w http.ResponseWriter, r *http.Request, callback func(s *fsm.StateMachine) (any, lib.ErrorI)) {
 	req := new(heightRequest)
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
+	writeStateErr(w, s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) lib.ErrorI {
 		p, err := callback(state)
 		if err != nil {
 			write(w, err, http.StatusBadRequest)
-			return
+			return nil
 		}
 		write(w, p, http.StatusOK)
-		return
-	})
+		return nil
+	}))
 }
 
 // heightPaginated is a helper function to abstract common workflows around a callback requiring a state machine and page parameters
 func (s *Server) heightPaginated(w http.ResponseWriter, r *http.Request, callback func(s *fsm.StateMachine, p *paginatedHeightRequest) (any, lib.ErrorI)) {
 	req := new(paginatedHeightRequest)
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
+	writeStateErr(w, s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) lib.ErrorI {
 		p, err := callback(state, req)
 		if err != nil {
 			write(w, err, http.StatusBadRequest)
-			return
+			return nil
 		}
 		write(w, p, http.StatusOK)
-		return
-	})
+		return nil
+	}))
 }
 
 // heightAndAddressParams is a helper function to execute a callback with a state machine and address as parameters
 func (s *Server) heightAndAddressParams(w http.ResponseWriter, r *http.Request, callback func(*fsm.StateMachine, lib.HexBytes) (any, lib.ErrorI)) {
 	req := new(heightAndAddressRequest)
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
+	writeStateErr(w, s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) lib.ErrorI {
 		if req.Address == nil {
 			write(w, fsm.ErrAddressEmpty(), http.StatusBadRequest)
-			return
+			return nil
 		}
 		p, err := callback(state, req.Address)
 		if err != nil {
 			write(w, err, http.StatusBadRequest)
-			return
+			return nil
 		}
 		write(w, p, http.StatusOK)
-		return
-	})
+		return nil
+	}))
 }
 
 // heightAndIdParams is a helper function to execute a callback with a state machine and ID as parameters
 func (s *Server) heightAndIdParams(w http.ResponseWriter, r *http.Request, callback func(*fsm.StateMachine, uint64) (any, lib.ErrorI)) {
 	req := new(heightAndIdRequest)
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
+	writeStateErr(w, s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) lib.ErrorI {
 		p, err := callback(state, req.ID)
 		if err != nil {
 			write(w, err, http.StatusBadRequest)
-			return
+			return nil
 		}
 		write(w, p, http.StatusOK)
-		return
-	})
+		return nil
+	}))
 }
 
 // heightIdAndPointsParams is a helper function to execute a callback with a state machine, ID and points as parameters
 func (s *Server) heightIdAndPointsParams(w http.ResponseWriter, r *http.Request, callback func(*fsm.StateMachine, uint64, bool) (any, lib.ErrorI)) {
 	req := new(heightIdAndPointsRequest)
-	s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) (err lib.ErrorI) {
+	writeStateErr(w, s.readOnlyStateFromHeightParams(w, r, req, func(state *fsm.StateMachine) lib.ErrorI {
 		p, err := callback(state, req.ID, req.Points)
 		if err != nil {
 			write(w, err, http.StatusBadRequest)
-			return
+			return nil
 		}
 		write(w, p, http.StatusOK)
-		return
-	})
+		return nil
+	}))
 }
 
 // getDoubleStateMachineFromHeightParams is a helper function to get two read-only state machines at the specified heights

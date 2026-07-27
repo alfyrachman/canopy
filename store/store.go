@@ -536,11 +536,17 @@ func (s *Store) Discard() {
 		s.Indexer.db.Discard()
 		return
 	}
-	s.ss.Close()
+	if err := s.ss.Close(); err != nil {
+		s.log.Warnf("state store close failed with err: %s", err.Error())
+	}
 	s.sc = nil
-	s.Indexer.db.Close()
+	if err := s.Indexer.db.Close(); err != nil {
+		s.log.Warnf("indexer close failed with err: %s", err.Error())
+	}
 	if s.writer != nil {
-		s.writer.Close()
+		if err := s.writer.Close(); err != nil {
+			s.log.Warnf("writer close failed with err: %s", err.Error())
+		}
 	}
 }
 
